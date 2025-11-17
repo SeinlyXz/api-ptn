@@ -71,6 +71,44 @@ const PTType = new GraphQLObjectType({
   }),
 });
 
+const PaginationInfoType = new GraphQLObjectType({
+  name: "PaginationInfo",
+  description: "Informasi pagination",
+  fields: () => ({
+    total: {
+      type: new GraphQLNonNull(GraphQLInt),
+      description: "Total keseluruhan data",
+    },
+    halaman: {
+      type: new GraphQLNonNull(GraphQLInt),
+      description: "Halaman saat ini",
+    },
+    perHalaman: {
+      type: new GraphQLNonNull(GraphQLInt),
+      description: "Jumlah data per halaman",
+    },
+    totalHalaman: {
+      type: new GraphQLNonNull(GraphQLInt),
+      description: "Total jumlah halaman",
+    },
+  }),
+});
+
+const PTListType = new GraphQLObjectType({
+  name: "PTList",
+  description: "Kumpulan Perguruan Tinggi dengan pagination",
+  fields: () => ({
+    data: {
+      type: new GraphQLList(PTType),
+      description: "Data Perguruan Tinggi",
+    },
+    pagination: {
+      type: PaginationInfoType,
+      description: "Informasi pagination",
+    },
+  }),
+});
+
 const SaringPTInputType = new GraphQLInputObjectType({
   name: "SaringPTInput",
   description: "Saring data Perguruan Tinggi berdasarkan aspek tertentu",
@@ -119,29 +157,29 @@ const RootQueryType = new GraphQLObjectType({
       },
     },
     semuaPerguruanTinggi: {
-      type: new GraphQLList(PTType),
-      description: "Kumpulan Perguruan Tinggi (Array)",
+      type: PTListType,
+      description: "Kumpulan Perguruan Tinggi dengan pagination",
       args: {
         saring: {
           type: SaringPTInputType,
           description: "Saring data berdasarkan aspek tertentu",
         },
-        cari: {
+        keyword: {
           type: GraphQLString,
-          description: "Cari data berdasarkan teks yang dimasukkan",
+          description: "Cari data berdasarkan keyword (nama, alamat, provinsi, dll)",
         },
-        awal: {
+        halaman: {
           type: GraphQLInt,
-          description:
-            "Posisi awal dari kumpulan perguruan tinggi yang ingin diambil",
+          description: "Nomor halaman yang ingin diambil (default: 1)",
         },
-        jumlah: {
+        perHalaman: {
           type: GraphQLInt,
-          description: "Jumlah Perguruan Tinggi yang ingin di ambil",
+          description: "Jumlah data per halaman (default: 10)",
         },
       },
-      resolve: (parent, { saring, cari, awal, jumlah }) => {
-        return _(dataPT)
+      resolve: (parent, { saring, keyword, halaman = 1, perHalaman = 10 }) => {
+        // Filter berdasarkan saring
+        const filtered = _(dataPT)
           .filter((obj) => {
             if (_.isEmpty(saring)) return true;
             return _.every(saring, (value, key) => {
@@ -149,19 +187,34 @@ const RootQueryType = new GraphQLObjectType({
             });
           })
           .filter((obj) => {
-            if (cari) {
-              let found;
+            if (keyword) {
+              let found = false;
               _.forEach(obj, (v, k, c) => {
-                if (new RegExp(cari, "i").test(v)) {
+                if (new RegExp(keyword, "i").test(v)) {
                   found = true;
                   return false; // exit loop
                 }
               });
-              if (found) return true;
+              return found;
             }
             return true;
           })
-          .slice(awal ?? 0, (awal ?? 0) + (jumlah ?? dataPT.length));
+          .value();
+
+        const total = filtered.length;
+        const totalHalaman = Math.ceil(total / perHalaman);
+        const start = (halaman - 1) * perHalaman;
+        const end = start + perHalaman;
+
+        return {
+          data: filtered.slice(start, end),
+          pagination: {
+            total,
+            halaman,
+            perHalaman,
+            totalHalaman,
+          },
+        };
       },
     },
   },
